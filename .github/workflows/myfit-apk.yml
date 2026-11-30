@@ -1,0 +1,71 @@
+name: MY FIT APK Builder
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare MY FIT web & Capacitor project
+        run: |
+          mkdir -p www
+          if [ -f index.html ]; then cp index.html www/index.html; elif [ -f my_fit.html ]; then cp my_fit.html www/index.html; fi
+          if [ ! -f package.json ]; then
+            echo '{"name":"my-fit","version":"1.0.0","dependencies":{"@capacitor/core":"^6.0.0","@capacitor/android":"^6.0.0"},"devDependencies":{"@capacitor/cli":"^6.0.0"}}' > package.json
+          fi
+          if [ ! -f capacitor.config.json ]; then
+            echo '{"appId":"com.myfit.app","appName":"MY FIT","webDir":"www"}' > capacitor.config.json
+          fi
+          npm install
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Set App Icon
+        run: |
+          python3 -m pip install pillow || true
+          python3 - << 'EOF'
+          import os
+          try:
+              from PIL import Image
+              if os.path.exists('icon-512.png'):
+                  im = Image.open('icon-512.png').convert('RGBA')
+                  sizes = {'mipmap-mdpi': 48, 'mipmap-hdpi': 72, 'mipmap-xhdpi': 96, 'mipmap-xxhdpi': 144, 'mipmap-xxxhdpi': 192}
+                  for folder, sz in sizes.items():
+                      d = f'android/app/src/main/res/{folder}'
+                      if os.path.isdir(d):
+                          resized = im.resize((sz, sz))
+                          resized.save(f'{d}/ic_launcher.png')
+                          resized.save(f'{d}/ic_launcher_round.png')
+                          resized.save(f'{d}/ic_launcher_foreground.png')
+          except Exception as e:
+              print('Icon skipped:', e)
+          EOF
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MY-FIT-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
